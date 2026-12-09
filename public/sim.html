@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Button simulator (backup)</title>
+<style>
+  body { font-family: system-ui, Arial, sans-serif; margin:0; padding:24px; background:#0B3C49; color:#fff; text-align:center; }
+  input { font-size:1rem; padding:6px 8px; width:90px; }
+  #press { margin:30px auto; width:200px; height:200px; border-radius:50%; border:0; background:#2F6FDB; color:#fff; font-size:2rem; font-weight:700; box-shadow:0 10px 0 #1C4797; }
+  #press:active { transform:translateY(6px); box-shadow:0 4px 0 #1C4797; }
+  #status { font-size:.95rem; color:#CFE3E6; }
+  pre { text-align:left; max-width:520px; margin:12px auto; background:#06222A; padding:10px; border-radius:8px; font-size:.8rem; min-height:4em; }
+</style>
+</head>
+<body>
+  <h1>Backup button (simulator)</h1>
+  <p>Sends exactly the message the NodeMCU sends. Use only if the hardware fails.</p>
+  <label>Session <input id="session" value="LAB1"></label>
+  <p id="status">Connecting…</p>
+  <button id="press" aria-label="Press replay button">PRESS</button>
+  <p style="font-size:.85rem;color:#CFE3E6">Space bar or F8 also presses.</p>
+  <pre id="log"></pre>
+<script>
+let ws, seq = 0;
+const $ = id => document.getElementById(id);
+function line(t) { $('log').textContent = `${new Date().toLocaleTimeString()}  ${t}\n` + $('log').textContent; }
+function connect() {
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+  ws = new WebSocket(url);
+  ws.onopen = () => { ws.send(JSON.stringify({ type: 'hello', role: 'device', deviceId: 'sim-01', session: $('session').value })); $('status').textContent = 'Connected as sim-01 in session ' + $('session').value; };
+  ws.onmessage = e => line('server: ' + e.data);
+  ws.onclose = () => { $('status').textContent = 'Disconnected, retrying…'; setTimeout(connect, 2000); };
+}
+function press() {
+  if (!ws || ws.readyState !== 1) return line('not connected');
+  ws.send(JSON.stringify({ type: 'replay', deviceId: 'sim-01', session: $('session').value, seq: ++seq }));
+  line('sent replay #' + seq);
+}
+$('press').onclick = press;
+document.addEventListener('keydown', e => { if (e.code === 'Space' || e.key === 'F8') { e.preventDefault(); press(); } });
+$('session').onchange = () => { ws.onclose = null; ws.close(); connect(); };
+connect();
+</script>
+</body>
+</html>
