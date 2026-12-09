@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Researcher · Haptic Form Study</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+  :root {
+    --bg: #F7F7F4; --card: #FFFFFF; --ink: #1B1F24; --muted: #4A5360; --line: #D5D9DE; --line2: #8A94A3;
+    --blue: #1D4ED8; --blue-soft: #E8EEFC; --ok: #0F6B3E; --ok-soft: #E6F4EC; --warn: #8A4B00; --warn-soft: #FFF3DF;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Atkinson Hyperlegible', system-ui, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 17px; line-height: 1.45; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 1.15rem; margin: 0 auto 0 0; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); font-size: .9rem; font-weight: 700; background: var(--bg); }
+  .chip .dot { width: 10px; height: 10px; border-radius: 50%; background: #9AA3AE; }
+  .chip.on { background: var(--ok-soft); border-color: #A9D8BD; color: var(--ok); }
+  .chip.on .dot { background: var(--ok); }
+  .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; padding: 24px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 1000px) { .wrap { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; margin-bottom: 20px; }
+  .card.active { border: 2px solid var(--blue); }
+  .card.done { opacity: .8; }
+  .step { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+  .num { width: 32px; height: 32px; border-radius: 50%; background: var(--blue-soft); color: var(--blue); display: grid; place-items: center; font-weight: 700; flex: none; }
+  .done .num { background: var(--ok-soft); color: var(--ok); }
+  h2 { font-size: 1.15rem; margin: 0; }
+  .muted { color: var(--muted); }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  label.inline { display: inline-flex; gap: 8px; align-items: center; }
+  input[type=text], textarea { font: inherit; padding: 8px 12px; border: 2px solid var(--line2); border-radius: 10px; background: #fff; color: var(--ink); }
+  input[type=text] { width: 110px; }
+  textarea { width: 100%; min-height: 120px; }
+  input[type=checkbox], input[type=radio] { width: 20px; height: 20px; accent-color: var(--blue); }
+  .btn { font: inherit; font-weight: 700; border-radius: 10px; padding: 10px 18px; cursor: pointer; border: 2px solid var(--blue); background: #fff; color: var(--blue); }
+  .btn.primary { background: var(--blue); color: #fff; }
+  .btn.small { padding: 6px 12px; font-size: .9rem; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: .85rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .script { background: var(--blue-soft); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+  .script b { color: var(--blue); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  .stat { background: var(--bg); border-radius: 10px; padding: 10px; text-align: center; }
+  .stat strong { display: block; font-size: 1.5rem; }
+  .stat span { font-size: .85rem; color: var(--muted); }
+  .tag { display: inline-block; font-size: .8rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--blue-soft); color: var(--blue); }
+  .tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .tag.warn { background: var(--warn-soft); color: var(--warn); }
+  fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 0 8px; }
+  legend { font-weight: 700; padding: 0 4px; font-size: .95rem; }
+  .likert { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .likert label { display: inline-flex; flex-direction: column; align-items: center; font-size: .8rem; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  .likert .end { font-size: .8rem; color: var(--muted); }
+  input[type=range] { width: 100%; accent-color: var(--blue); }
+  .side { position: sticky; top: 76px; align-self: start; }
+  .feed { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; height: 380px; overflow: auto; white-space: pre-wrap; }
+  .hidden { display: none !important; }
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Haptic Form Study · Researcher</h1>
+  <label class="inline muted">Session <input type="text" id="sess" value="LAB1" style="width:90px"></label>
+  <span class="chip" id="phoneChip"><span class="dot"></span><span id="phoneTxt">Phone: not connected</span></span>
+  <span class="chip" id="btnChip"><span class="dot"></span><span id="btnTxt">Button: not connected</span></span>
+</header>
+
+<div class="wrap">
+<div>
+  <!-- 1. Participant -->
+  <section class="card active" id="c-setup">
+    <div class="step"><span class="num">1</span><h2>Participant</h2></div>
+    <div class="row">
+      <label class="inline">Participant ID <input type="text" id="pid" value="P01" autocomplete="off"></label>
+      <button class="btn primary" id="setBtn">Set participant</button>
+      <a class="btn small" href="/logs" target="_blank" rel="noopener">Download logs</a>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="inline"><input type="checkbox" id="prefill" checked> Start forms with the planted mistakes</label>
+      <label class="inline"><input type="checkbox" id="tts"> Phone also speaks (demo only, when TalkBack is off)</label>
+    </div>
+    <div id="orderBox" class="hidden" style="margin-top:14px">
+      <table><thead><tr><th>Trial</th><th>Condition</th><th>Form</th><th>Status</th></tr></thead><tbody id="orderBody"></tbody></table>
+      <p class="muted" id="groupTxt" style="margin:8px 0 0"></p>
+    </div>
+  </section>
+
+  <!-- 2. Training -->
+  <section class="card" id="c-train">
+    <div class="step"><span class="num">2</span><h2>Training and pattern test</h2></div>
+    <p class="muted" style="margin:0 0 10px">Ask the participant to tap “I am ready” on the phone. Play each pattern; the phone says its name, then vibrates.</p>
+    <div class="grid4" id="trainBtns"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="testBtn">Start pattern test (8 trials)</button>
+      <button class="btn small hidden" id="testAgain">Play this one again</button>
+    </div>
+    <div id="testBox" class="hidden" style="margin-top:12px">
+      <p id="testQ" style="margin:0 0 8px"><b>Trial 1 of 8.</b> What did the participant say?</p>
+      <div class="row" id="testAns"></div>
+    </div>
+    <p id="testRes" class="hidden" style="margin:12px 0 0"></p>
+  </section>
+
+  <div id="trialCards"></div>
+
+  <!-- 5. Interview -->
+  <section class="card" id="c-end">
+    <div class="step"><span class="num">5</span><h2>Interview and finish</h2></div>
+    <ol class="muted" style="margin:0 0 10px">
+      <li>Which version helped you more to find and fix problems? Why?</li>
+      <li>Could you tell the vibration patterns apart?</li>
+      <li>When did you use the button, and was it helpful?</li>
+      <li>Was anything confusing or annoying?</li>
+      <li>What would you change?</li>
+    </ol>
+    <textarea id="notes" aria-label="Interview notes" placeholder="Interview notes (no names or personal details)"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="btn primary" id="finishBtn">Save notes and finish session</button>
+      <span id="finishTxt" class="muted"></span>
+    </div>
+  </section>
+</div>
+
+<!-- Live panel -->
+<aside class="side">
+  <section class="card">
+    <h2 style="margin-bottom:8px">Live</h2>
+    <p class="muted" id="liveState" style="margin:0 0 6px">No trial running.</p>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn small" id="waitBtn">Show “Please wait” on phone</button>
+    </div>
+    <div class="feed" id="feed" aria-live="off"></div>
+  </section>
+</aside>
+</div>
+
+<script src="shared.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let ws = null, pid = null, order = null, current = 0, trials = {}, startedAt = 0, tick = null, live = {};
+let recog = { seq: [], i: 0, score: 0, answers: [] };
+
+// ---------- link ----------
+function connect() {
+  ws = new WebSocket(wsUrl());
+  ws.onopen = () => { ws.send(JSON.stringify({ type: 'hello', role: 'researcher', session: $('sess').value.trim() || 'LAB1' })); feed('connected to server'); };
+  ws.onclose = () => { chip('phone', false, 'Phone: not connected'); chip('btn', false, 'Button: not connected'); setTimeout(connect, 2000); };
+  ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
+}
+function cmd(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'cmd', tts: $('tts').checked, ...o })); }
+function chip(which, on, text) { $(which + 'Chip').classList.toggle('on', on); $(which + 'Txt').textContent = text; }
+function feed(line) { const f = $('feed'); f.textContent = `${new Date().toLocaleTimeString()}  ${line}\n` + f.textContent; }
+$('sess').addEventListener('change', () => { ws.onclose = null; ws.close(); connect(); });
+
+function onMsg(m) {
+  if (m.type === 'status') {
+    chip('phone', m.phones > 0, m.phones > 0 ? 'Phone: connected' : 'Phone: not connected');
+    chip('btn', m.devices.length > 0, m.devices.length ? `Button: connected (${m.devices.join(', ')})` : 'Button: not connected');
+  }
+  if (m.type === 'hw') feed(`BUTTON press #${m.seq} from ${m.deviceId} → phone`);
+  if (m.type !== 'event') return;
+  if (m.ev === 'hello' || m.ev === 'ready') feed(`phone ${m.ev}${m.canVibrate === false ? ' – WARNING: this browser cannot vibrate' : ''}`);
+  if (m.ev === 'log') {
+    const e = m.entry; feed(`t=${e.t}s  ${e.event}${e.field ? ' · ' + e.field : ''}${e.detail ? ' · ' + e.detail : ''}`);
+    if (e.event === 'replay') { live.replays = (live.replays || 0) + 1; renderLive(); }
+  }
+  if (m.ev === 'started') { startedAt = Date.now(); live = { remaining: 5, attempts: 0, replays: 0 }; clearInterval(tick); tick = setInterval(renderLive, 500); renderLive(); }
+  if (m.ev === 'progress') { if (m.remaining !== undefined) live.remaining = m.remaining; if (m.attempts !== undefined) live.attempts = m.attempts; renderLive(); }
+  if (m.ev === 'finished') onFinished(m);
+}
+
+// ---------- 1. participant ----------
+$('setBtn').onclick = () => {
+  pid = $('pid').value.trim().toUpperCase();
+  if (!/^P\d{1,3}$/.test(pid)) { alert('Use an ID like P01'); return; }
+  $('pid').value = pid;
+  const g = groupFor(pid); order = ORDERS[g]; current = 0; trials = {};
+  $('groupTxt').textContent = `Counterbalancing group ${g} of 4.`;
+  $('orderBox').classList.remove('hidden');
+  renderOrder(); renderTrialCards();
+  activate('c-train'); markDone('c-setup');
+  cmd({ cmd: 'wait' });
+};
+function renderOrder() {
+  $('orderBody').innerHTML = order.map(([c, f], i) => {
+    const t = trials[i + 1] || {};
+    const st = t.saved ? '<span class="tag ok">Done</span>' : t.summary ? '<span class="tag warn">Questionnaire due</span>' : t.running ? '<span class="tag">Running</span>' : '–';
+    return `<tr><td>${i + 1}</td><td>${CONDITION_NAME[c]}</td><td>Form ${f}: ${FORMS[f].title}</td><td>${st}</td></tr>`;
+  }).join('');
+}
+
+// ---------- 2. training ----------
+Object.entries(PATTERNS).forEach(([k, p]) => {
+  const b = document.createElement('button'); b.className = 'btn'; b.innerHTML = `${p.label}<br><span class="muted" style="font-weight:400;font-size:.85rem">${p.feel}</span>`;
+  b.onclick = () => { cmd({ cmd: 'pattern', key: k, test: false }); feed(`training pattern: ${k}`); };
+  $('trainBtns').appendChild(b);
+});
+ERROR_TYPES.forEach(k => {
+  const b = document.createElement('button'); b.className = 'btn'; b.textContent = PATTERNS[k].label;
+  b.onclick = () => answer(k); $('testAns').appendChild(b);
+});
+$('testBtn').onclick = () => {
+  if (!pid) return alert('Set the participant first.');
+  recog = { seq: [...ERROR_TYPES, ...ERROR_TYPES].sort(() => Math.random() - .5), i: 0, score: 0, answers: [] };
+  $('testBox').classList.remove('hidden'); $('testRes').classList.add('hidden'); $('testAgain').classList.remove('hidden');
+  playTest();
+};
+$('testAgain').onclick = () => cmd({ cmd: 'pattern', key: recog.seq[recog.i], test: true });
+function playTest() {
+  $('testQ').innerHTML = `<b>Trial ${recog.i + 1} of ${recog.seq.length}.</b> What did the participant say?`;
+  cmd({ cmd: 'pattern', key: recog.seq[recog.i], test: true });
+}
+function answer(k) {
+  const truth = recog.seq[recog.i], ok = k === truth; if (ok) recog.score++;
+  recog.answers.push({ pid, trial: 0, condition: 'training', form: '', t: '', wall: new Date().toISOString(), event: 'recognition', field: truth, detail: ok ? 'correct' : 'answered:' + k });
+  feed(`pattern test ${recog.i + 1}: played ${truth}, answered ${k} – ${ok ? 'correct' : 'wrong'}`);
+  recog.i++;
+  if (recog.i < recog.seq.length) return setTimeout(playTest, 800);
+  const pct = Math.round(100 * recog.score / recog.seq.length);
+  $('testBox').classList.add('hidden'); $('testAgain').classList.add('hidden');
+  const r = $('testRes'); r.classList.remove('hidden');
+  r.innerHTML = `<b>${recog.score} of ${recog.seq.length} correct (${pct}%).</b> ${pct >= 80 ? '<span class="tag ok">Target met</span>' : '<span class="tag warn">Below 80%: repeat training, then test again</span>'}`;
+  post(recog.answers, { pid, trial: 0, condition: 'recognition_test', recognition_correct: recog.score, recognition_total: recog.seq.length });
+  cmd({ cmd: 'wait' });
+  if (pct >= 80) { markDone('c-train'); activate('c-trial1'); }
+}
+
+// ---------- 3/4. trials and questionnaires ----------
+function renderTrialCards() {
+  $('trialCards').innerHTML = order.map(([c, f], i) => {
+    const n = i + 1, F = FORMS[f];
+    const correct = F.fields.map(x => `<li>${x.label}: <b>${x.correct}</b></li>`).join('');
+    return `<section class="card" id="c-trial${n}">
+      <div class="step"><span class="num">${n + 2}</span><h2>Trial ${n}: ${CONDITION_NAME[c]} · Form ${f}</h2></div>
+      <div class="script"><b>Read to the participant:</b><br>“This form, <i>${F.title}</i>, was filled in for you but it has some mistakes. Press Submit, then fix every problem the form reports. Your correct details are:”
+        <ul style="margin:8px 0 0">${correct}</ul>
+        <p class="muted" style="margin:8px 0 0">Repeat any detail when asked. Don’t point out errors. Limit: 5 minutes.</p></div>
+      <div class="row">
+        <button class="btn primary" id="start${n}">Start trial ${n} on phone</button>
+        <button class="btn" id="stop${n}" disabled>Stop trial</button>
+      </div>
+      <div class="stats hidden" id="stats${n}"></div>
+      <div id="q${n}" class="hidden" style="margin-top:16px">${questionnaire(n)}</div>
+    </section>`;
+  }).join('');
+  order.forEach((_, i) => {
+    const n = i + 1;
+    $('start' + n).onclick = () => startTrial(n);
+    $('stop' + n).onclick = () => cmd({ cmd: 'stop' });
+    $('save' + n).onclick = () => saveQ(n);
+  });
+}
+function likert(name, k, lo, hi) {
+  let h = `<div class="likert"><span class="end">${lo}</span>`;
+  for (let i = 1; i <= k; i++) h += `<label><input type="radio" name="${name}" value="${i}">${i}</label>`;
+  return h + `<span class="end">${hi}</span></div>`;
+}
+function questionnaire(n) {
+  return `<h3 style="margin:0 0 6px">Questionnaire after trial ${n}</h3>
+    <p class="muted" style="margin:0 0 10px">Read each item aloud and record the answer.</p>
+    <fieldset><legend>How confident are you that you fixed every problem?</legend>${likert(`conf${n}`, 7, 'not at all', 'completely')}</fieldset>
+    ${SUS.map((s, i) => `<fieldset><legend>SUS ${i + 1}. ${s}</legend>${likert(`sus${n}_${i}`, 5, 'strongly disagree', 'strongly agree')}</fieldset>`).join('')}
+    ${TLX.map(([k, t, q]) => `<fieldset><legend>${t}: ${q}</legend><div class="row"><span class="end muted">0</span><input type="range" min="0" max="100" step="5" value="50" id="tlx${n}_${k}" aria-label="${t}" oninput="this.nextElementSibling.nextElementSibling.textContent=this.value"><span class="end muted">100</span><b>50</b></div></fieldset>`).join('')}
+    <div class="row"><button class="btn primary" id="save${n}">Save answers</button><span class="muted" id="saveTxt${n}"></span></div>`;
+}
+function startTrial(n) {
+  if (!pid) return alert('Set the participant first.');
+  const [c, f] = order[n - 1]; current = n;
+  trials[n] = { running: true };
+  cmd({ cmd: 'start', pid, trial: n, condition: c, form: f, prefill: $('prefill').checked });
+  $('start' + n).disabled = true; $('stop' + n).disabled = false;
+  $('stats' + n).classList.remove('hidden');
+  activate('c-trial' + n); renderOrder();
+  feed(`START trial ${n}: condition ${c}, form ${f}`);
+}
+function renderLive() {
+  if (!current || !trials[current] || !trials[current].running) { $('liveState').textContent = 'No trial running.'; return; }
+  const s = Math.floor((Date.now() - startedAt) / 1000);
+  const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  $('liveState').innerHTML = `<b>Trial ${current} running</b> · ${time}`;
+  $('stats' + current).innerHTML =
+    `<div class="stat"><strong>${time}</strong><span>time (max 5:00)</span></div>
+     <div class="stat"><strong>${live.remaining ?? 5}</strong><span>problems left</span></div>
+     <div class="stat"><strong>${live.attempts ?? 0}</strong><span>submits</span></div>
+     <div class="stat"><strong>${live.replays ?? 0}</strong><span>replays</span></div>`;
+}
+function onFinished(m) {
+  const n = m.summary.trial; clearInterval(tick);
+  trials[n] = { summary: m.summary, running: false };
+  const s = m.summary;
+  $('stats' + n).innerHTML =
+    `<div class="stat"><strong>${s.errors_recovered}/${s.errors_encountered}</strong><span>errors recovered</span></div>
+     <div class="stat"><strong>${s.completion_time_s === '' ? '–' : s.completion_time_s + ' s'}</strong><span>${m.reason === 'submitted' ? 'completion time' : m.reason}</span></div>
+     <div class="stat"><strong>${s.submit_attempts}</strong><span>submits</span></div>
+     <div class="stat"><strong>${s.replays_device} + ${s.replays_screen}</strong><span>replays (button + screen)</span></div>`;
+  $('stop' + n).disabled = true; $('q' + n).classList.remove('hidden');
+  feed(`FINISHED trial ${n}: ${m.reason}`);
+  renderOrder(); $('liveState').textContent = `Trial ${n} finished (${m.reason}). Do the questionnaire.`;
+}
+function saveQ(n) {
+  const t = trials[n]; if (!t || !t.summary) return alert('Finish the trial first.');
+  const val = name => { const r = document.querySelector(`input[name="${name}"]:checked`); return r ? +r.value : null; };
+  const conf = val(`conf${n}`), sus = SUS.map((_, i) => val(`sus${n}_${i}`));
+  if (conf === null || sus.includes(null)) return alert('Please answer the confidence item and all 10 SUS items.');
+  const susScore = sus.reduce((a, v, i) => a + (i % 2 === 0 ? v - 1 : 5 - v), 0) * 2.5;
+  const tlx = Object.fromEntries(TLX.map(([k]) => [k, +$(`tlx${n}_${k}`).value]));
+  const tlxRaw = +(Object.values(tlx).reduce((a, b) => a + b, 0) / TLX.length).toFixed(1);
+  const row = { ...t.summary, confidence: conf, sus_score: susScore, tlx_raw: tlxRaw, ...Object.fromEntries(Object.entries(tlx).map(([k, v]) => ['tlx_' + k, v])) };
+  post([{ pid, trial: n, condition: t.summary.condition, form: t.summary.form, t: '', wall: new Date().toISOString(), event: 'questionnaire', field: '', detail: JSON.stringify({ conf, sus, tlx }) }], row)
+    .then(ok => {
+      $('saveTxt' + n).textContent = ok ? `Saved · SUS ${susScore} · TLX ${tlxRaw}` : 'Could not save – check connection and try again.';
+      if (!ok) return;
+      t.saved = true; renderOrder(); markDone('c-trial' + n);
+      if (n < order.length) activate('c-trial' + (n + 1)); else activate('c-end');
+      cmd({ cmd: 'wait' });
+    });
+}
+
+// ---------- 5. finish ----------
+$('finishBtn').onclick = () => {
+  if (!pid) return;
+  post([{ pid, trial: 0, condition: '', form: '', t: '', wall: new Date().toISOString(), event: 'interview_notes', field: '', detail: $('notes').value }])
+    .then(ok => { $('finishTxt').textContent = ok ? 'Session saved. Thank the participant.' : 'Could not save – try again.'; if (ok) { markDone('c-end'); cmd({ cmd: 'wait', text: 'The session is over. Thank you for taking part!' }); } });
+};
+$('waitBtn').onclick = () => cmd({ cmd: 'wait' });
+
+// ---------- helpers ----------
+async function post(events, summary) {
+  try {
+    const r = await fetch('/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ participant: pid, events, summary }) });
+    return r.ok;
+  } catch { return false; }
+}
+function activate(id) { document.querySelectorAll('.card').forEach(c => c.classList.toggle('active', c.id === id)); const el = $(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+function markDone(id) { const el = $(id); if (el) el.classList.add('done'); }
+connect();
+</script>
+</body>
+</html>

@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Button simulator (backup)</title>
 <style>
-  body { font-family: system-ui, Arial, sans-serif; margin:0; padding:24px; background:#0B3C49; color:#fff; text-align:center; }
-  input { font-size:1rem; padding:6px 8px; width:90px; }
-  #press { margin:30px auto; width:200px; height:200px; border-radius:50%; border:0; background:#2F6FDB; color:#fff; font-size:2rem; font-weight:700; box-shadow:0 10px 0 #1C4797; }
-  #press:active { transform:translateY(6px); box-shadow:0 4px 0 #1C4797; }
-  #status { font-size:.95rem; color:#CFE3E6; }
-  pre { text-align:left; max-width:520px; margin:12px auto; background:#06222A; padding:10px; border-radius:8px; font-size:.8rem; min-height:4em; }
+  body { font-family: 'Atkinson Hyperlegible', system-ui, Arial, sans-serif; margin:0; padding:24px; background:#F7F7F4; color:#1B1F24; text-align:center; font-size:18px; }
+  input { font-size:1rem; padding:6px 8px; width:90px; border:2px solid #8A94A3; border-radius:8px; }
+  #press { margin:30px auto; width:200px; height:200px; border-radius:50%; border:4px solid #1B1F24; background:#1D4ED8; color:#fff; font-size:2rem; font-weight:700; box-shadow:0 10px 0 #12307F; cursor:pointer; }
+  #press:active { transform:translateY(6px); box-shadow:0 4px 0 #12307F; }
+  #press:focus-visible { outline:4px solid #1B1F24; outline-offset:4px; }
+  #status { font-size:1rem; color:#4A5360; }
+  pre { text-align:left; max-width:520px; margin:12px auto; background:#fff; border:1px solid #D5D9DE; padding:10px; border-radius:8px; font-size:.8rem; min-height:4em; }
 </style>
 </head>
 <body>
@@ -19,7 +20,7 @@
   <label>Session <input id="session" value="LAB1"></label>
   <p id="status">Connecting…</p>
   <button id="press" aria-label="Press replay button">PRESS</button>
-  <p style="font-size:.85rem;color:#CFE3E6">Space bar or F8 also presses.</p>
+  <p style="font-size:.9rem;color:#4A5360">Space bar or F8 also presses.</p>
   <pre id="log"></pre>
 <script>
 let ws, seq = 0;
