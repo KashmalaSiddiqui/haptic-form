@@ -1,6 +1,7 @@
 // Haptic Form – relay server, app host and logger
 // Run:  npm install  then  npm start
-// Serves:  /        the form app (open on the Android phone)
+// Serves:  /            participant phone (form only)
+//          /researcher  researcher laptop (runs the session)
 //          /sim     fake button (backup for the NodeMCU)
 //          /logs    list of saved logs
 // WebSocket on the same address: the NodeMCU and the app both connect here.
@@ -20,6 +21,7 @@ const app = express();
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/sim", (_, res) => res.sendFile(path.join(__dirname, "public", "sim.html")));
+app.get("/researcher", (_, res) => res.sendFile(path.join(__dirname, "public", "researcher.html")));
 app.get("/health", (_, res) => res.json({ ok: true, sessions: Object.keys(sessions) }));
 
 const SUMMARY_COLS = ["pid", "trial", "condition", "form", "errors_encountered", "errors_recovered", "recovery_rate",
@@ -59,13 +61,13 @@ app.get("/logs/:file", (req, res) => {
 // WebSocket relay
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
-const sessions = {}; // code -> { apps:Set, devices:Set }
+const sessions = {}; // code -> { apps:Set (participant phones), researchers:Set, devices:Set (buttons) }
 
 function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function status(code) {
   const s = sessions[code]; if (!s) return;
-  const devices = [...s.devices].map(d => d.deviceId);
-  s.apps.forEach(a => send(a, { type: "device_status", connected: devices.length > 0, devices }));
+  const msg = { type: "status", devices: [...s.devices].map(d => d.deviceId), phones: s.apps.size, researchers: s.researchers.size };
+  [...s.apps, ...s.researchers].forEach(c => send(c, msg));
 }
 
 wss.on("connection", ws => {
@@ -75,25 +77,32 @@ wss.on("connection", ws => {
     let msg; try { msg = JSON.parse(raw); } catch { return; }
     if (msg.type === "ping") return send(ws, { type: "pong", t: Date.now() });
 
-    if (msg.type === "hello" && (msg.role === "app" || msg.role === "device") && typeof msg.session === "string") {
+    if (msg.type === "hello" && ["app", "device", "researcher"].includes(msg.role) && typeof msg.session === "string") {
       ws.role = msg.role; ws.session = msg.session.slice(0, 20); ws.deviceId = String(msg.deviceId || "device").slice(0, 30);
-      const s = (sessions[ws.session] ??= { apps: new Set(), devices: new Set() });
-      (ws.role === "device" ? s.devices : s.apps).add(ws);
+      const s = (sessions[ws.session] ??= { apps: new Set(), researchers: new Set(), devices: new Set() });
+      ({ app: s.apps, device: s.devices, researcher: s.researchers })[ws.role].add(ws);
       console.log(`[hello] ${ws.role} ${ws.role === "device" ? ws.deviceId + " " : ""}joined session ${ws.session}`);
       return status(ws.session);
     }
+    const s = sessions[ws.session]; if (!s) return;
 
+    // Physical button press -> participant phone (and a note to the researcher)
     if (msg.type === "replay" && ws.role === "device") {
-      const s = sessions[ws.session]; if (!s) return;
       const out = { type: "replay", seq: msg.seq, deviceId: ws.deviceId, receivedAt: Date.now() };
       s.apps.forEach(a => send(a, out));
+      s.researchers.forEach(r => send(r, { type: "hw", seq: msg.seq, deviceId: ws.deviceId, at: out.receivedAt }));
       send(ws, { type: "ack", seq: msg.seq });
-      console.log(`[press] ${ws.deviceId} seq ${msg.seq} -> ${s.apps.size} app(s)`);
+      console.log(`[press] ${ws.deviceId} seq ${msg.seq} -> ${s.apps.size} phone(s)`);
+      return;
     }
+    // Researcher laptop -> participant phone (start trial, play pattern, wait, settings)
+    if (msg.type === "cmd" && ws.role === "researcher") { s.apps.forEach(a => send(a, msg)); return; }
+    // Participant phone -> researcher laptop (live progress, trial summary)
+    if (msg.type === "event" && ws.role === "app") { s.researchers.forEach(r => send(r, msg)); return; }
   });
   ws.on("close", () => {
     const s = sessions[ws.session]; if (!s) return;
-    s.apps.delete(ws); s.devices.delete(ws);
+    s.apps.delete(ws); s.devices.delete(ws); s.researchers.delete(ws);
     if (ws.role === "device") console.log(`[bye] ${ws.deviceId} left session ${ws.session}`);
     status(ws.session);
   });
@@ -112,7 +121,8 @@ server.listen(PORT, () => {
     .filter(i => i && i.family === "IPv4" && !i.internal).map(i => i.address);
   console.log(`\nHaptic Form server running on port ${PORT}`);
   ips.forEach(ip => {
-    console.log(`  Phone app:   http://${ip}:${PORT}/`);
+    console.log(`  Participant phone: http://${ip}:${PORT}/`);
+    console.log(`  Researcher:        http://${ip}:${PORT}/researcher`);
     console.log(`  Simulator:   http://${ip}:${PORT}/sim`);
     console.log(`  NodeMCU:     SERVER_HOST "${ip}", SERVER_PORT ${PORT}`);
   });
