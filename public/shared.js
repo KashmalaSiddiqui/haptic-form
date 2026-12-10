@@ -21,7 +21,7 @@ const ORDERS = {
   4: [['A', '2'], ['B', '1']]
 };
 function groupFor(pid) { const n = parseInt((String(pid).match(/\d+/) || ['1'])[0], 10); return ((n - 1) % 4) + 1; }
-const CONDITION_NAME = { A: 'A · Visual only (baseline)', B: 'B · Speech + vibration + button' };
+const CONDITION_NAME = { A: 'A · Standard accessible form (baseline)', B: 'B · A + error-type vibration + replay button' };
 
 const _today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const _isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v));

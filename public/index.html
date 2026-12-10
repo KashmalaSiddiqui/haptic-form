@@ -111,19 +111,37 @@ function announce(text) {
   setTimeout(() => { live.textContent = text; }, 60);
   if (tts && 'speechSynthesis' in window) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }
 }
-// Speech and vibration come from one function; replay calls it again, so the output is identical.
+// Both conditions get the standard accessible behaviour: the message is spoken (aria-live).
+// Condition B adds the error-type vibration; replay (B only) calls this output again, so it is identical.
 function feedback(key, text, source = 'system') {
-  if (!trialInfo || trialInfo.condition !== 'B') return;
+  if (!trialInfo) return;
+  const B = trialInfo.condition === 'B';
   lastMsg = { key, text };
-  vibrate(key); announce(text);
-  log('feedback', '', `${key} (${source})`);
+  announce(text);
+  if (B) vibrate(key);
+  log('feedback', '', `${key} (${source})${B ? '' : ' speech only'}`);
 }
-function replay(source) {
+// Short press: repeat the last message (same speech + vibration).
+// Long press: hear every remaining problem and jump to the first one.
+function replay(source, press = 'short') {
   if (!running) return;
-  log('replay', '', source);
+  log('replay', press, source);
   if (trialInfo.condition !== 'B') return;           // baseline: no replay by design
+  if (press === 'long') return overview();
   if (lastMsg) { vibrate(lastMsg.key); announce(lastMsg.text); }
-  else announce('There is no message yet.');
+  else announce('There is no message yet. Press Submit to check the form.');
+}
+function overview() {
+  if (attempts === 0) return announce('Nothing checked yet. Press Submit to check the form.');
+  const left = FORMS[trialInfo.form].fields.filter(f => fieldState[f.id] && fieldState[f.id].invalid);
+  if (!left.length) { vibrate('valid'); return announce('No problems left. You can submit.'); }
+  const first = left[0];
+  pendingSubmit = true; $(first.id).focus(); pendingSubmit = false;   // no blur re-check while we move focus
+  const res = first.check($(first.id).value, values());
+  if (res) lastMsg = { key: res[0], text: res[1] };                    // a short press now repeats this field's error
+  vibrate(fieldState[first.id].key);
+  const names = left.map(f => f.label).join(', ');
+  setTimeout(() => announce(`${left.length} ${left.length > 1 ? 'problems' : 'problem'} left: ${names}. Now on ${first.label}.`), ANNOUNCE_DELAY);
 }
 
 // ---------- link to server ----------
@@ -135,7 +153,7 @@ function connect() {
   ws.onclose = () => { $('conn').textContent = 'offline'; setTimeout(connect, 2000); };
   ws.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
-    if (m.type === 'replay') return replay(m.deviceId && m.deviceId.startsWith('sim') ? 'simulator' : 'button');
+    if (m.type === 'replay') return replay(m.deviceId && m.deviceId.startsWith('sim') ? 'simulator' : 'button', m.press);
     if (m.type !== 'cmd') return;
     if (m.tts !== undefined) tts = !!m.tts;
     if (m.cmd === 'start') startTrial(m);
@@ -170,6 +188,7 @@ function summary(reason) {
     recovery_rate: errs.length ? +(rec.length / errs.length).toFixed(2) : '',
     submit_attempts: attempts,
     replays_device: replays.filter(e => e.detail === 'button' || e.detail === 'simulator').length,
+    replays_long: replays.filter(e => e.field === 'long').length,
     replays_screen: replays.filter(e => e.detail === 'screen').length,
     mean_time_to_fix_s: fix.length ? +(fix.reduce((a, b) => a + b, 0) / fix.length).toFixed(2) : '',
     completion_time_s: reason === 'submitted' ? +now().toFixed(2) : '',
@@ -229,12 +248,11 @@ function check(id, fromBlur) {
   const f = FORMS[trialInfo.form].fields.find(x => x.id === id);
   const res = f.check($(id).value, values());
   const input = $(id), err = $(id + '-err'), st = fieldState[id] || (fieldState[id] = {});
-  const B = trialInfo.condition === 'B';
   if (res) {
     const [key, msg] = res;
     input.classList.add('invalid');
     err.innerHTML = `${ERR_ICON}<span>Error: ${msg}</span>`; err.classList.add('on');
-    if (B) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', `${id}-err ${id}-hint`); }
+    input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', `${id}-err ${id}-hint`);
     if (st.key !== key || !st.invalid) log('error_shown', id, key);
     if (st.firstError == null) st.firstError = now();
     st.key = key; st.invalid = true; st.fixedAt = null;
@@ -248,7 +266,7 @@ function check(id, fromBlur) {
   if (was) {
     st.fixedAt = now(); log('error_fixed', id, st.key);
     sendEvent('progress', { remaining: errorCount() });
-    if (fromBlur && B) {
+    if (fromBlur) {
       const nx = nextError();
       feedback('valid', nx ? `${f.label} accepted. Next problem: ${nx.label}.` : `${f.label} accepted. No problems left. You can submit.`);
     }
@@ -262,12 +280,11 @@ $('theForm').addEventListener('submit', e => {
   const errs = FORMS[trialInfo.form].fields.map(f => [f, check(f.id, false)]).filter(x => x[1]);
   sendEvent('progress', { remaining: errs.length, attempts });
   if (!errs.length) return finish('submitted');
-  if (trialInfo.condition === 'B') {
-    const [f, [key, msg]] = errs[0];
-    $(f.id).focus();
-    const lead = errs.length > 1 ? `${errs.length} problems. First: ` : '1 problem. ';
-    setTimeout(() => feedback(key, lead + msg), ANNOUNCE_DELAY);
-  }
+  // Both conditions: focus moves to the first error and it is announced (standard accessible form).
+  const [f, [key, msg]] = errs[0];
+  $(f.id).focus();
+  const lead = errs.length > 1 ? `${errs.length} problems. First: ` : '1 problem. ';
+  setTimeout(() => feedback(key, lead + msg), ANNOUNCE_DELAY);
 });
 
 function startTrial(m) {
@@ -292,7 +309,7 @@ function finish(reason) {
   upload();
   $('doneText').textContent = reason === 'submitted' ? 'The form was submitted. The researcher will continue.'
     : reason === 'timeout' ? 'Time is up for this form. The researcher will continue.' : 'This form has ended. The researcher will continue.';
-  if (reason === 'submitted' && trialInfo.condition === 'B') { vibrate('success'); announce('Form submitted successfully.'); }
+  if (reason === 'submitted') { if (trialInfo.condition === 'B') vibrate('success'); announce('Form submitted successfully.'); }
   show('s-done'); setTimeout(() => $('doneH').focus(), 50);
 }
 
@@ -300,7 +317,7 @@ function finish(reason) {
 $('readyBtn').onclick = () => { if (canVibrate) navigator.vibrate(1); sendEvent('ready', { canVibrate }); wait(); };
 $('replay').onclick = () => replay('screen');
 document.addEventListener('keydown', e => {
-  if (['F8', 'AudioVolumeUp', 'MediaPlayPause'].includes(e.key)) { e.preventDefault(); replay('keyboard'); }
+  if (['F8', 'AudioVolumeUp', 'MediaPlayPause'].includes(e.key)) { e.preventDefault(); replay('keyboard', e.shiftKey ? 'long' : 'short'); }
 });
 connect();
 </script>

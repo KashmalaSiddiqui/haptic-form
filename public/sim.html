@@ -16,11 +16,11 @@
 </head>
 <body>
   <h1>Backup button (simulator)</h1>
-  <p>Sends exactly the message the NodeMCU sends. Use only if the hardware fails.</p>
+  <p>Sends exactly the message the hardware button sends. Tap = short press (repeat). Hold for 1 second = long press (list all errors). Use only if the hardware fails.</p>
   <label>Session <input id="session" value="LAB1"></label>
   <p id="status">Connecting…</p>
   <button id="press" aria-label="Press replay button">PRESS</button>
-  <p style="font-size:.9rem;color:#4A5360">Space bar or F8 also presses.</p>
+  <p style="font-size:.9rem;color:#4A5360">Keyboard: Space or F8 = short press, L = long press.</p>
   <pre id="log"></pre>
 <script>
 let ws, seq = 0;
@@ -33,13 +33,22 @@ function connect() {
   ws.onmessage = e => line('server: ' + e.data);
   ws.onclose = () => { $('status').textContent = 'Disconnected, retrying…'; setTimeout(connect, 2000); };
 }
-function press() {
+const HOLD_MS = 800;   // same threshold as the Pi script
+function press(kind = 'short') {
   if (!ws || ws.readyState !== 1) return line('not connected');
-  ws.send(JSON.stringify({ type: 'replay', deviceId: 'sim-01', session: $('session').value, seq: ++seq }));
-  line('sent replay #' + seq);
+  ws.send(JSON.stringify({ type: 'replay', press: kind, deviceId: 'sim-01', session: $('session').value, seq: ++seq }));
+  line(`sent ${kind} press #${seq}`);
 }
-$('press').onclick = press;
-document.addEventListener('keydown', e => { if (e.code === 'Space' || e.key === 'F8') { e.preventDefault(); press(); } });
+let downAt = 0, holdTimer = null, held = false;
+$('press').addEventListener('pointerdown', () => { held = false; downAt = Date.now(); holdTimer = setTimeout(() => { held = true; press('long'); }, HOLD_MS); });
+$('press').addEventListener('pointerup', () => { clearTimeout(holdTimer); if (downAt && !held) press('short'); downAt = 0; });
+$('press').addEventListener('pointerleave', () => { clearTimeout(holdTimer); downAt = 0; });
+$('press').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); press('short'); } });
+document.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  if (e.code === 'Space' || e.key === 'F8') { e.preventDefault(); press('short'); }
+  if (e.key === 'l' || e.key === 'L') { e.preventDefault(); press('long'); }
+});
 $('session').onchange = () => { ws.onclose = null; ws.close(); connect(); };
 connect();
 </script>

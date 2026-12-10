@@ -164,7 +164,7 @@ function onMsg(m) {
     chip('phone', m.phones > 0, m.phones > 0 ? 'Phone: connected' : 'Phone: not connected');
     chip('btn', m.devices.length > 0, m.devices.length ? `Button: connected (${m.devices.join(', ')})` : 'Button: not connected');
   }
-  if (m.type === 'hw') feed(`BUTTON press #${m.seq} from ${m.deviceId} → phone`);
+  if (m.type === 'hw') feed(`BUTTON ${m.press === 'long' ? 'LONG press (list all errors)' : 'short press (repeat)'} #${m.seq} from ${m.deviceId} → phone`);
   if (m.type !== 'event') return;
   if (m.ev === 'hello' || m.ev === 'ready') feed(`phone ${m.ev}${m.canVibrate === false ? ' – WARNING: this browser cannot vibrate' : ''}`);
   if (m.ev === 'log') {
