@@ -5,7 +5,7 @@ CS 449/549 HCI · Group 24 (Kashmala Omer Siddiqui, Ayesha Nizam)
 A physical **replay button** (Raspberry Pi 4 + DC180 push button) lets a screen-reader user re-hear and re-feel the last error message. The message is spoken via TalkBack and given as an error-type vibration pattern on an Android phone. The app compares **A: visual-only** with **B: multimodal** error feedback.
 
 ```
-Button press → NodeMCU (GPIO4 LOW) → Wi-Fi WebSocket {"type":"replay"} → Node.js server
+Button press → Raspberry Pi 4 → Wi-Fi WebSocket {"type":"replay"} → Node.js server
             → WebSocket to the form app in Chrome (Android) → navigator.vibrate(pattern) + aria-live → TalkBack speaks
 ```
 
@@ -23,7 +23,7 @@ Button press → NodeMCU (GPIO4 LOW) → Wi-Fi WebSocket {"type":"replay"} → N
 
 ## Run it (local mode, recommended for the demo)
 
-You need a laptop with Node.js (LTS) and **one Wi-Fi network shared by the laptop, the NodeMCU and the Android phone**. A second phone's hotspot works best; set it to **2.4 GHz** ("Extend compatibility" on many phones).
+You need a laptop with Node.js (LTS) and **one Wi-Fi network shared by the laptop, the Raspberry Pi 4 and the Android phone**.
 
 ```bash
 npm install
@@ -35,20 +35,14 @@ The terminal prints three addresses, for example:
 ```
 Phone app:   http://192.168.43.10:8080/
 Simulator:   http://192.168.43.10:8080/sim
-NodeMCU:     SERVER_HOST "192.168.43.10", SERVER_PORT 8080
+Pi:     SERVER_HOST "192.168.43.10", SERVER_PORT 8080
 ```
 
 1. On the **Android phone**, open the *Participant phone* address in **Chrome**.
 2. On the **laptop**, open the *Researcher* address, plus the *Simulator* address as a backup only.
-3. Flash the NodeMCU (below). Within a few seconds the researcher page shows **Button: connected**.
+3. Flash the Pi (below). Within a few seconds the researcher page shows **Button: connected**.
 
-## Flash the NodeMCU
 
-1. Wire one button tab to **D2** and the other to **G**. No resistor is needed.
-2. In the Arduino IDE, open Boards Manager, install **esp8266 by ESP8266 Community** and select **NodeMCU 1.0 (ESP-12E Module)**. In Library Manager, install **WebSockets** by Markus Sattler.
-3. Open `firmware/replay_button_nodemcu/replay_button_nodemcu.ino` and edit `WIFI_SSID`, `WIFI_PASS` and `SERVER_HOST` (the laptop IP printed by `npm start`).
-4. Upload. Open the Serial Monitor at 115200 baud and check for `[wifi] ip …`, then `[ws] connected`.
-5. The built-in LED stays on while connected and blinks once per press.
 
 If no port appears, install the CH340 USB driver and use a data USB cable, not a charge-only one.
 
@@ -91,11 +85,3 @@ Two screens, linked through the server (same session code, default `LAB1`):
 
 Deploy this folder to any Node host that supports WebSockets (e.g. Render: build `npm install`, start `npm start`). Open `https://<your-app>/` on the phone. In the firmware, replace `ws.begin(...)` with `ws.beginSSL("<your-app-host>", 443, "/")`. Free hosts sleep and may wipe `logs/`, so download logs after each session.
 
-## Troubleshooting
-
-| Problem | Fix |
-| --- | --- |
-| Dot stays grey | NodeMCU on a different network, 5 GHz Wi-Fi, or wrong `SERVER_HOST`. Check the Serial Monitor. |
-| Phone can't open the app | Phone on a different network; laptop firewall blocking port 8080 |
-| No vibration | Not Chrome on Android, or the page was not tapped yet |
-| TalkBack cuts the message off | Increase `ANNOUNCE_DELAY` in `index.html` |
