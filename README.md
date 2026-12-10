@@ -2,7 +2,7 @@
 
 CS 449/549 HCI · Group 24 (Kashmala Omer Siddiqui, Ayesha Nizam)
 
-A physical **replay button** (NodeMCU ESP8266 + DC180 push button) lets a screen-reader user re-hear and re-feel the last error message. The message is spoken via TalkBack and given as an error-type vibration pattern on an Android phone. The app compares **A: visual-only** with **B: multimodal** error feedback.
+A physical **replay button** (Raspberry Pi 4 + DC180 push button) lets a screen-reader user re-hear and re-feel the last error message. The message is spoken via TalkBack and given as an error-type vibration pattern on an Android phone. The app compares **A: visual-only** with **B: multimodal** error feedback.
 
 ```
 Button press → NodeMCU (GPIO4 LOW) → Wi-Fi WebSocket {"type":"replay"} → Node.js server
