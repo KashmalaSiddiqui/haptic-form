@@ -25,7 +25,7 @@ app.get("/researcher", (_, res) => res.sendFile(path.join(__dirname, "public", "
 app.get("/health", (_, res) => res.json({ ok: true, sessions: Object.keys(sessions) }));
 
 const SUMMARY_COLS = ["pid", "trial", "condition", "form", "errors_encountered", "errors_recovered", "recovery_rate",
-  "submit_attempts", "replays_device", "replays_screen", "mean_time_to_fix_s", "completion_time_s", "timed_out",
+  "submit_attempts", "replays_device", "replays_long", "replays_screen", "mean_time_to_fix_s", "completion_time_s", "timed_out",
   "confidence", "sus_score", "tlx_raw", "tlx_mental", "tlx_physical", "tlx_temporal", "tlx_performance", "tlx_effort",
   "tlx_frustration", "recognition_correct", "recognition_total"];
 const validId = p => typeof p === "string" && /^[A-Za-z0-9_-]{1,20}$/.test(p);
@@ -88,11 +88,12 @@ wss.on("connection", ws => {
 
     // Physical button press -> participant phone (and a note to the researcher)
     if (msg.type === "replay" && ws.role === "device") {
-      const out = { type: "replay", seq: msg.seq, deviceId: ws.deviceId, receivedAt: Date.now() };
+      const press = msg.press === "long" ? "long" : "short";   // short = repeat message, long = list all remaining errors
+      const out = { type: "replay", press, seq: msg.seq, deviceId: ws.deviceId, receivedAt: Date.now() };
       s.apps.forEach(a => send(a, out));
-      s.researchers.forEach(r => send(r, { type: "hw", seq: msg.seq, deviceId: ws.deviceId, at: out.receivedAt }));
+      s.researchers.forEach(r => send(r, { type: "hw", press, seq: msg.seq, deviceId: ws.deviceId, at: out.receivedAt }));
       send(ws, { type: "ack", seq: msg.seq });
-      console.log(`[press] ${ws.deviceId} seq ${msg.seq} -> ${s.apps.size} phone(s)`);
+      console.log(`[press] ${ws.deviceId} ${press} seq ${msg.seq} -> ${s.apps.size} phone(s)`);
       return;
     }
     // Researcher laptop -> participant phone (start trial, play pattern, wait, settings)
