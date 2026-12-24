@@ -80,7 +80,12 @@
     <div class="row">
       <label class="inline">Participant ID <input type="text" id="pid" value="P01" autocomplete="off"></label>
       <button class="btn primary" id="setBtn">Set participant</button>
-      <a class="btn small" href="/logs" target="_blank" rel="noopener">Download logs</a>
+      <a class="btn small" href="/logs" target="_blank" rel="noopener">Server logs (backup)</a>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="folderBtn">Choose results folder</button>
+      <button class="btn" id="saveNowBtn">Save results now</button>
+      <span class="muted" id="folderTxt">Results are kept on this laptop. Choose your “results” folder once per session.</span>
     </div>
     <div class="row" style="margin-top:12px">
       <label class="inline"><input type="checkbox" id="prefill" checked> Start forms with the planted mistakes</label>
@@ -117,6 +122,7 @@
       <li>Which version helped you more to find and fix problems? Why?</li>
       <li>Could you tell the vibration patterns apart?</li>
       <li>When did you use the button, and was it helpful?</li>
+      <li>How much in control of the form did you feel in each version?</li>
       <li>Was anything confusing or annoying?</li>
       <li>What would you change?</li>
     </ol>
@@ -168,7 +174,8 @@ function onMsg(m) {
   if (m.type !== 'event') return;
   if (m.ev === 'hello' || m.ev === 'ready') feed(`phone ${m.ev}${m.canVibrate === false ? ' – WARNING: this browser cannot vibrate' : ''}`);
   if (m.ev === 'log') {
-    const e = m.entry; feed(`t=${e.t}s  ${e.event}${e.field ? ' · ' + e.field : ''}${e.detail ? ' · ' + e.detail : ''}`);
+    const e = m.entry; if (rec) { rec.events.push(e); backup(); }
+    feed(`t=${e.t}s  ${e.event}${e.field ? ' · ' + e.field : ''}${e.detail ? ' · ' + e.detail : ''}`);
     if (e.event === 'replay') { live.replays = (live.replays || 0) + 1; renderLive(); }
   }
   if (m.ev === 'started') { startedAt = Date.now(); live = { remaining: 5, attempts: 0, replays: 0 }; clearInterval(tick); tick = setInterval(renderLive, 500); renderLive(); }
@@ -182,6 +189,8 @@ $('setBtn').onclick = () => {
   if (!/^P\d{1,3}$/.test(pid)) { alert('Use an ID like P01'); return; }
   $('pid').value = pid;
   const g = groupFor(pid); order = ORDERS[g]; current = 0; trials = {};
+  rec = loadBackup(pid) || { pid, group: g, order, startedAt: new Date().toISOString(), events: [], recognition: [], trials: {}, interview: '' };
+  backup(); autoSave();
   $('groupTxt').textContent = `Counterbalancing group ${g} of 4.`;
   $('orderBox').classList.remove('hidden');
   renderOrder(); renderTrialCards();
@@ -221,6 +230,8 @@ function answer(k) {
   const truth = recog.seq[recog.i], ok = k === truth; if (ok) recog.score++;
   recog.answers.push({ pid, trial: 0, condition: 'training', form: '', t: '', wall: new Date().toISOString(), event: 'recognition', field: truth, detail: ok ? 'correct' : 'answered:' + k });
   feed(`pattern test ${recog.i + 1}: played ${truth}, answered ${k} – ${ok ? 'correct' : 'wrong'}`);
+  if (recog.i === 0) rec.recognition = [];
+  rec.recognition.push({ test_trial: recog.i + 1, played: truth, answered: k, correct: ok ? 1 : 0 });
   recog.i++;
   if (recog.i < recog.seq.length) return setTimeout(playTest, 800);
   const pct = Math.round(100 * recog.score / recog.seq.length);
@@ -229,6 +240,7 @@ function answer(k) {
   r.innerHTML = `<b>${recog.score} of ${recog.seq.length} correct (${pct}%).</b> ${pct >= 80 ? '<span class="tag ok">Target met</span>' : '<span class="tag warn">Below 80%: repeat training, then test again</span>'}`;
   post(recog.answers, { pid, trial: 0, condition: 'recognition_test', recognition_correct: recog.score, recognition_total: recog.seq.length });
   cmd({ cmd: 'wait' });
+  backup(); autoSave();
   if (pct >= 80) { markDone('c-train'); activate('c-trial1'); }
 }
 
@@ -267,7 +279,7 @@ function questionnaire(n) {
     <p class="muted" style="margin:0 0 10px">Read each item aloud and record the answer.</p>
     <fieldset><legend>How confident are you that you fixed every problem?</legend>${likert(`conf${n}`, 7, 'not at all', 'completely')}</fieldset>
     ${SUS.map((s, i) => `<fieldset><legend>SUS ${i + 1}. ${s}</legend>${likert(`sus${n}_${i}`, 5, 'strongly disagree', 'strongly agree')}</fieldset>`).join('')}
-    ${TLX.map(([k, t, q]) => `<fieldset><legend>${t}: ${q}</legend><div class="row"><span class="end muted">0</span><input type="range" min="0" max="100" step="5" value="50" id="tlx${n}_${k}" aria-label="${t}" oninput="this.nextElementSibling.nextElementSibling.textContent=this.value"><span class="end muted">100</span><b>50</b></div></fieldset>`).join('')}
+    ${TLX.map(([k, t, q]) => `<fieldset><legend>${t}: ${q}</legend><div class="row"><span class="end muted">0</span><input type="range" min="0" max="100" step="5" value="50" id="tlx${n}_${k}" aria-label="${t}" oninput="this.dataset.touched=1;this.nextElementSibling.nextElementSibling.textContent=this.value"><span class="end muted">100</span><b>50</b></div></fieldset>`).join('')}
     <div class="row"><button class="btn primary" id="save${n}">Save answers</button><span class="muted" id="saveTxt${n}"></span></div>`;
 }
 function startTrial(n) {
@@ -295,6 +307,7 @@ function onFinished(m) {
   const n = m.summary.trial; clearInterval(tick);
   trials[n] = { summary: m.summary, running: false };
   const s = m.summary;
+  rec.trials[n] = { reason: m.reason, summary: s, answers: null }; backup(); autoSave();   // saved even before the questionnaire
   $('stats' + n).innerHTML =
     `<div class="stat"><strong>${s.errors_recovered}/${s.errors_encountered}</strong><span>errors recovered</span></div>
      <div class="stat"><strong>${s.completion_time_s === '' ? '–' : s.completion_time_s + ' s'}</strong><span>${m.reason === 'submitted' ? 'completion time' : m.reason}</span></div>
@@ -310,9 +323,12 @@ function saveQ(n) {
   const conf = val(`conf${n}`), sus = SUS.map((_, i) => val(`sus${n}_${i}`));
   if (conf === null || sus.includes(null)) return alert('Please answer the confidence item and all 10 SUS items.');
   const susScore = sus.reduce((a, v, i) => a + (i % 2 === 0 ? v - 1 : 5 - v), 0) * 2.5;
+  const untouched = TLX.filter(([k]) => !$(`tlx${n}_${k}`).dataset.touched).map(([, t]) => t);
+  if (untouched.length && !confirm(`These NASA-TLX sliders were not moved and will be saved as 50:\n${untouched.join(', ')}\n\nSave anyway?`)) return;
   const tlx = Object.fromEntries(TLX.map(([k]) => [k, +$(`tlx${n}_${k}`).value]));
   const tlxRaw = +(Object.values(tlx).reduce((a, b) => a + b, 0) / TLX.length).toFixed(1);
-  const row = { ...t.summary, confidence: conf, sus_score: susScore, tlx_raw: tlxRaw, ...Object.fromEntries(Object.entries(tlx).map(([k, v]) => ['tlx_' + k, v])) };
+  rec.trials[n].answers = { confidence: conf, sus, sus_score: susScore, tlx, tlx_raw: tlxRaw }; backup(); autoSave();
+  const row = { ...t.summary, confidence: conf, ...Object.fromEntries(sus.map((v, i) => ['sus_' + (i + 1), v])), sus_score: susScore, tlx_raw: tlxRaw, ...Object.fromEntries(Object.entries(tlx).map(([k, v]) => ['tlx_' + k, v])) };
   post([{ pid, trial: n, condition: t.summary.condition, form: t.summary.form, t: '', wall: new Date().toISOString(), event: 'questionnaire', field: '', detail: JSON.stringify({ conf, sus, tlx }) }], row)
     .then(ok => {
       $('saveTxt' + n).textContent = ok ? `Saved · SUS ${susScore} · TLX ${tlxRaw}` : 'Could not save – check connection and try again.';
@@ -326,6 +342,7 @@ function saveQ(n) {
 // ---------- 5. finish ----------
 $('finishBtn').onclick = () => {
   if (!pid) return;
+  rec.interview = $('notes').value; rec.finishedAt = new Date().toISOString(); backup(); autoSave();
   post([{ pid, trial: 0, condition: '', form: '', t: '', wall: new Date().toISOString(), event: 'interview_notes', field: '', detail: $('notes').value }])
     .then(ok => { $('finishTxt').textContent = ok ? 'Session saved. Thank the participant.' : 'Could not save – try again.'; if (ok) { markDone('c-end'); cmd({ cmd: 'wait', text: 'The session is over. Thank you for taking part!' }); } });
 };
@@ -338,6 +355,86 @@ async function post(events, summary) {
     return r.ok;
   } catch { return false; }
 }
+// ---------- results on this laptop: results/<PID>/… ----------
+let rec = null, resultsDir = null;
+const csvCell = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const toCsv = (cols, rows) => [cols.join(','), ...rows.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\n') + '\n';
+const TRIAL_COLS = ['pid', 'group', 'trial', 'condition', 'form', 'end_reason', 'errors_encountered', 'errors_recovered', 'recovery_rate',
+  'submit_attempts', 'replays_device', 'replays_long', 'replays_screen', 'mean_time_to_fix_s', 'completion_time_s', 'timed_out',
+  'confidence', ...SUS.map((_, i) => 'sus_' + (i + 1)), 'sus_score', ...TLX.map(([k]) => 'tlx_' + k), 'tlx_raw'];
+function trialRows(r) {
+  return Object.entries(r.trials).map(([n, t]) => {
+    const a = t.answers || {};
+    return { pid: r.pid, group: r.group, ...t.summary, trial: n, end_reason: t.reason, confidence: a.confidence,
+      ...Object.fromEntries(SUS.map((_, i) => ['sus_' + (i + 1), a.sus ? a.sus[i] : ''])), sus_score: a.sus_score,
+      ...Object.fromEntries(TLX.map(([k]) => ['tlx_' + k, a.tlx ? a.tlx[k] : ''])), tlx_raw: a.tlx_raw };
+  });
+}
+function buildFiles(r) {
+  const files = {};
+  files['summary.csv'] = toCsv(TRIAL_COLS, trialRows(r));
+  Object.entries(r.trials).forEach(([n, t]) => {
+    if (!t.answers) return;
+    const a = t.answers, rows = [
+      { section: 'Confidence', item: 1, question: 'How confident are you that you fixed every problem?', answer: a.confidence, scale: '1-7' },
+      ...SUS.map((q, i) => ({ section: 'SUS', item: i + 1, question: q, answer: a.sus[i], scale: '1-5' })),
+      { section: 'SUS', item: 'score', question: 'SUS score', answer: a.sus_score, scale: '0-100' },
+      ...TLX.map(([k, title, q], i) => ({ section: 'NASA-TLX', item: i + 1, question: `${title}: ${q}`, answer: a.tlx[k], scale: '0-100' })),
+      { section: 'NASA-TLX', item: 'raw', question: 'Raw TLX (mean of 6)', answer: a.tlx_raw, scale: '0-100' }];
+    files[`trial${n}_cond${t.summary.condition}_form${t.summary.form}_questionnaire.csv`] = toCsv(['section', 'item', 'question', 'answer', 'scale'], rows);
+  });
+  files['recognition_test.csv'] = toCsv(['test_trial', 'played', 'answered', 'correct'], r.recognition);
+  files['events.csv'] = toCsv(['pid', 'trial', 'condition', 'form', 't', 'wall', 'event', 'field', 'detail'], r.events);
+  files['interview_notes.txt'] = `Participant ${r.pid} · group ${r.group} · started ${r.startedAt}\n\n${r.interview || ''}\n`;
+  files['session.json'] = JSON.stringify(r, null, 2);
+  return files;
+}
+function backup() { if (rec) try { localStorage.setItem('rec_' + rec.pid, JSON.stringify(rec)); } catch {} }
+function loadBackup(p) {
+  try {
+    const old = JSON.parse(localStorage.getItem('rec_' + p) || 'null');
+    if (old && confirm(`This laptop already has data for ${p}. Keep it and add to it?\n(Cancel starts ${p} from scratch.)`)) return old;
+  } catch {}
+  return null;
+}
+async function writeFile(dir, name, text) { const h = await dir.getFileHandle(name, { create: true }); const w = await h.createWritable(); await w.write(text); await w.close(); }
+async function saveToFolder() {
+  const pdir = await resultsDir.getDirectoryHandle(rec.pid, { create: true });
+  for (const [name, text] of Object.entries(buildFiles(rec))) await writeFile(pdir, name, text);
+  // results/all_trials.csv: every participant's trials in one table, ready for analysis
+  let all = TRIAL_COLS.join(',') + '\n';
+  for await (const [name, h] of resultsDir.entries()) {
+    if (h.kind !== 'directory') continue;
+    try {
+      const rows = (await (await (await h.getFileHandle('summary.csv')).getFile()).text()).split('\n').slice(1).filter(Boolean);
+      if (rows.length) all += rows.join('\n') + '\n';
+    } catch {}   // a folder without summary.csv is skipped
+  }
+  await writeFile(resultsDir, 'all_trials.csv', all);
+}
+function downloadFiles() {
+  Object.entries(buildFiles(rec)).forEach(([name, text], i) => setTimeout(() => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.download = `${rec.pid}_${name}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, i * 300));
+}
+async function autoSave() {
+  if (!rec || !resultsDir) return;
+  try { await saveToFolder(); $('folderTxt').textContent = `Saved to ${resultsDir.name}/${rec.pid}/ at ${new Date().toLocaleTimeString()}`; }
+  catch (e) { $('folderTxt').textContent = 'Could not save to the folder: ' + e.message; }
+}
+$('folderBtn').onclick = async () => {
+  if (!window.showDirectoryPicker) return alert('This browser cannot save into a folder. Use Chrome or Edge, or press “Save results now” to download the files.');
+  try { resultsDir = await showDirectoryPicker({ id: 'haptic-results', mode: 'readwrite' }); } catch { return; }
+  $('folderTxt').textContent = `Saving into folder “${resultsDir.name}”. Each participant gets a subfolder.`;
+  autoSave();
+};
+$('saveNowBtn').onclick = () => {
+  if (!rec) return alert('Set the participant first.');
+  if (resultsDir) autoSave(); else downloadFiles();
+};
+window.addEventListener('beforeunload', e => { if (rec && !resultsDir) { e.preventDefault(); e.returnValue = ''; } });
+
 function activate(id) { document.querySelectorAll('.card').forEach(c => c.classList.toggle('active', c.id === id)); const el = $(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 function markDone(id) { const el = $(id); if (el) el.classList.add('done'); }
 connect();

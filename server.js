@@ -2,9 +2,11 @@
 // Run:  npm install  then  npm start
 // Serves:  /            participant phone (form only)
 //          /researcher  researcher laptop (runs the session)
-//          /sim     fake button (backup for the NodeMCU)
-//          /logs    list of saved logs
-// WebSocket on the same address: the NodeMCU and the app both connect here.
+//          /sim         backup button (sends the same message as the Raspberry Pi)
+//          /logs        saved logs (needs ?key=… when LOGS_KEY is set)
+// WebSocket on the same address: the Raspberry Pi button, the phone and the researcher laptop connect here.
+// Note: on Render's free plan the disk is wiped on every restart, so the researcher page
+// also saves everything on the researcher's laptop. The server copy is only a backup.
 
 const express = require("express");
 const http = require("http");
@@ -15,6 +17,7 @@ const { WebSocketServer } = require("ws");
 
 const PORT = process.env.PORT || 8080;
 const LOG_DIR = path.join(__dirname, "logs");
+const LOGS_KEY = process.env.LOGS_KEY || "";   // set on Render (Environment) to protect /logs
 fs.mkdirSync(LOG_DIR, { recursive: true });
 
 const app = express();
@@ -26,7 +29,7 @@ app.get("/health", (_, res) => res.json({ ok: true, sessions: Object.keys(sessio
 
 const SUMMARY_COLS = ["pid", "trial", "condition", "form", "errors_encountered", "errors_recovered", "recovery_rate",
   "submit_attempts", "replays_device", "replays_long", "replays_screen", "mean_time_to_fix_s", "completion_time_s", "timed_out",
-  "confidence", "sus_score", "tlx_raw", "tlx_mental", "tlx_physical", "tlx_temporal", "tlx_performance", "tlx_effort",
+  "confidence", "sus_1", "sus_2", "sus_3", "sus_4", "sus_5", "sus_6", "sus_7", "sus_8", "sus_9", "sus_10", "sus_score", "tlx_raw", "tlx_mental", "tlx_physical", "tlx_temporal", "tlx_performance", "tlx_effort",
   "tlx_frustration", "recognition_correct", "recognition_total"];
 const validId = p => typeof p === "string" && /^[A-Za-z0-9_-]{1,20}$/.test(p);
 
@@ -46,11 +49,22 @@ app.post("/log", (req, res) => {
   }
   res.json({ ok: true });
 });
-app.get("/logs", (_, res) => {
+const allowed = req => !LOGS_KEY || req.query.key === LOGS_KEY;
+const keyQ = req => (LOGS_KEY ? `?key=${encodeURIComponent(req.query.key)}` : "");
+app.get("/logs", (req, res) => {
+  if (!allowed(req)) return res.status(403).send("Add ?key=… to the address to see the logs.");
   const files = fs.readdirSync(LOG_DIR).filter(f => /\.(jsonl|csv)$/.test(f));
-  res.send(`<h1>Logs</h1><ul>${files.map(f => `<li><a href="/logs/${f}">${f}</a></li>`).join("")}</ul>`);
+  res.send(`<h1>Logs (server backup)</h1><ul>${files.map(f => `<li><a href="/logs/${f}${keyQ(req)}">${f}</a></li>`).join("") || "<li>No files</li>"}</ul>
+    <form method="post" action="/logs/clear${keyQ(req)}" onsubmit="return confirm('Delete all logs from the server? Download them first.')">
+    <button>Delete all logs from the server</button></form>`);
+});
+app.post("/logs/clear", (req, res) => {
+  if (!allowed(req)) return res.status(403).end();
+  fs.readdirSync(LOG_DIR).filter(f => /\.(jsonl|csv)$/.test(f)).forEach(f => fs.unlinkSync(path.join(LOG_DIR, f)));
+  res.redirect(`/logs${keyQ(req)}`);
 });
 app.get("/logs/:file", (req, res) => {
+  if (!allowed(req)) return res.status(403).end();
   const f = req.params.file;
   if (!/^[A-Za-z0-9_-]+\.(jsonl|csv)$/.test(f)) return res.status(400).end();
   const p = path.join(LOG_DIR, f);
@@ -109,7 +123,7 @@ wss.on("connection", ws => {
   });
 });
 
-// Drop dead connections (e.g. NodeMCU unplugged) so the status dot goes grey
+// Drop dead connections (e.g. the Pi unplugged) so the status dot goes grey
 setInterval(() => {
   wss.clients.forEach(ws => {
     if (!ws.isAlive) return ws.terminate();
@@ -125,7 +139,7 @@ server.listen(PORT, () => {
     console.log(`  Participant phone: http://${ip}:${PORT}/`);
     console.log(`  Researcher:        http://${ip}:${PORT}/researcher`);
     console.log(`  Simulator:   http://${ip}:${PORT}/sim`);
-    console.log(`  NodeMCU:     SERVER_HOST "${ip}", SERVER_PORT ${PORT}`);
+    console.log(`  Raspberry Pi: SERVER = "ws://${ip}:${PORT}"`);
   });
   console.log("");
 });

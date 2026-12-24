@@ -2,10 +2,10 @@
 
 CS 449/549 HCI · Group 24 (Kashmala Omer Siddiqui, Ayesha Nizam)
 
-A physical **replay button** (Raspberry Pi 4 + DC180 push button) lets a screen-reader user re-hear and re-feel the last error message. The message is spoken via TalkBack and given as an error-type vibration pattern on an Android phone. The app compares **A: visual-only** with **B: multimodal** error feedback.
+A physical **replay button** (Raspberry Pi 4 + DC180 push button) lets a screen-reader user re-hear and re-feel the last error message. The message is spoken via TalkBack and given as an error-type vibration pattern on an Android phone. The study compares **A: a standard screen-reader-accessible form** (focus moves to the error and TalkBack announces it) with **B: A + error-type vibration + the physical replay button**. Short press = repeat the last message; long press (0.8 s or more) = list every remaining problem and jump to the first one. It is a preliminary evaluation under simulated visual restriction.
 
 ```
-Button press → Raspberry Pi 4 → Wi-Fi WebSocket {"type":"replay"} → Node.js server
+Button press → Raspberry Pi 4 → Wi-Fi WebSocket {"type":"replay","press":"short"|"long"} → Node.js server
             → WebSocket to the form app in Chrome (Android) → navigator.vibrate(pattern) + aria-live → TalkBack speaks
 ```
 
@@ -17,9 +17,10 @@ Button press → Raspberry Pi 4 → Wi-Fi WebSocket {"type":"replay"} → Node.j
 | `public/index.html` | **Participant phone**: only the form, a "please wait" screen and training patterns. Conditions A/B, speech, vibration, replay |
 | `public/researcher.html` | **Researcher laptop**: participant setup and counterbalancing, training and pattern test, start/stop trials, live progress, questionnaires (confidence, SUS, NASA-TLX), interview notes |
 | `public/shared.js` | Forms, planted errors, vibration patterns and questionnaires, shared by both screens |
-| `public/sim.html` | Backup button (simulator). It sends exactly the NodeMCU's message. |
-| `firmware/replay_button_nodemcu/` | Arduino sketch for the NodeMCU |
-| `logs/` | `P01.jsonl` holds every event; `summary.csv` holds one row per trial (created automatically) |
+| `public/sim.html` | Backup button (simulator). It sends exactly the Raspberry Pi's message (tap = short, hold = long). |
+| `firmware/replay_button_pi.py` | **Button script used in the study** (Raspberry Pi 4, GPIO17 + GND) |
+| `firmware/replay_button_nodemcu/` | Earlier NodeMCU sketch, **not used** (no long press) |
+| `logs/` | Server backup copy only: `P01.jsonl` (events) and `summary.csv` (one row per trial). Wiped when Render restarts. |
 
 ## Run it (local mode, recommended for the demo)
 
@@ -59,9 +60,29 @@ Two screens, linked through the server (same session code, default `LAB1`):
 4. **Step 3:** read the script aloud and press **Start trial 1 on phone**. The form starts with the 5 planted mistakes. Watch time, problems left and replays live.
 5. After the form, read the questionnaire aloud, record the answers, and press **Save answers**.
 6. Repeat for trial 2, then type the interview notes and press **Save notes and finish session**.
-7. Logs: `https://<your-app>/logs`. Download them after every session.
+7. **Results** are saved on the researcher laptop (see below). The server copy at `https://<your-app>/logs?key=<LOGS_KEY>` is only a backup: download it, then press *Delete all logs from the server*.
 
-**Feedback in condition B:** after Submit, focus moves to the first error. About 400 ms later the message is announced and the error-type pattern vibrates. Fixing a field gives "accepted" and the next problem. The replay button (hardware, the on-screen "Repeat last message", or the F8 key) repeats the last message and pattern. **In condition A**, errors are shown only on screen (thick border, icon and "Error:" text), and replay does nothing, by design.
+## Results on the researcher laptop
+
+Use **Chrome or Edge** on the laptop. Once per session press **Choose results folder** and pick (or create) a folder called `results`. After that, every step saves automatically:
+
+```
+results/
+├── all_trials.csv                 one row per trial, all participants (use this for the analysis)
+├── P01/
+│   ├── summary.csv                this participant's 2 trials: performance + every questionnaire answer
+│   ├── trial1_condB_form1_questionnaire.csv   every item: confidence, SUS 1–10, NASA-TLX 6 scales, with question text
+│   ├── trial2_condA_form2_questionnaire.csv
+│   ├── recognition_test.csv       the 8 patterns played and the answers
+│   ├── events.csv                 every logged event with timestamps
+│   ├── interview_notes.txt
+│   └── session.json               everything above in one file
+└── P02/ …
+```
+
+Trial results are saved as soon as a form ends, before the questionnaire. A copy is also kept in the browser, so a page refresh loses nothing (setting the same ID again asks whether to continue). Without the folder (other browsers), **Save results now** downloads the same files, named `P01_summary.csv` and so on.
+
+**Feedback in condition B:** after Submit, focus moves to the first error. About 400 ms later the message is announced and the error-type pattern vibrates. Fixing a field gives "accepted" and the next problem. The replay button (hardware, the on-screen "Repeat last message", or the F8 key) repeats the last message and pattern. **In condition A**, focus also moves to the first error and the same message is announced by TalkBack, but there is no vibration and the button does nothing (presses are still logged), by design.
 
 **Accessibility of the screens:** light background with high-contrast text (WCAG AA or better). Errors never rely on colour alone: there is always a thicker border, an icon and the word "Error". Large text and touch targets, the Atkinson Hyperlegible typeface, and visible focus outlines.
 
@@ -83,5 +104,5 @@ Two screens, linked through the server (same session code, default `LAB1`):
 
 ## Optional: run online
 
-Deploy this folder to any Node host that supports WebSockets (e.g. Render: build `npm install`, start `npm start`). Open `https://<your-app>/` on the phone. In the firmware, replace `ws.begin(...)` with `ws.beginSSL("<your-app-host>", 443, "/")`. Free hosts sleep and may wipe `logs/`, so download logs after each session.
+Deploy this folder to any Node host that supports WebSockets (e.g. Render: build `npm install`, start `npm start`). Open `https://<your-app>/` on the phone. Set the environment variable `LOGS_KEY` (any password) so `/logs` needs `?key=…`. In `firmware/replay_button_pi.py` set `SERVER = "wss://<your-app-host>"`. Free hosts sleep and wipe `logs/`, which is why the researcher laptop keeps the results.
 
