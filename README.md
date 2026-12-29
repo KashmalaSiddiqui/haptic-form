@@ -62,6 +62,13 @@ Two screens, linked through the server (same session code, default `LAB1`):
 6. Repeat for trial 2, then type the interview notes and press **Save notes and finish session**.
 7. **Results** are saved on the researcher laptop (see below). The server copy at `https://<your-app>/logs?key=<LOGS_KEY>` is only a backup: download it, then press *Delete all logs from the server*.
 
+## Pause, reload and restart
+
+- **Pause / Resume** (trial card): the phone shows "Paused" and the timer stops; pause time is not counted.
+- **Phone reloaded or Chrome went back:** open the participant page again and tap **Continue**. The form comes back with the typed answers, remaining errors and elapsed time (logged as `restored`).
+- **Restart trial:** only if the phone lost the trial completely. The lost attempt stays in the events log.
+- **Speech:** sessions use the phone's own speech (*Phone speaks the messages*, on by default) with TalkBack off. Both conditions hear the same messages.
+
 ## Results on the researcher laptop
 
 Use **Chrome or Edge** on the laptop. Once per session press **Choose results folder** and pick (or create) a folder called `results`. After that, every step saves automatically:
