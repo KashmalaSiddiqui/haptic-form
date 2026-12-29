@@ -59,6 +59,12 @@
     <button class="btn primary" id="readyBtn">I am ready</button>
   </section>
 
+  <section id="s-resume" class="screen center" aria-labelledby="resumeH">
+    <p class="big" id="resumeH" tabindex="-1">Continue the form</p>
+    <p class="lead">The page was reloaded. Your answers so far are kept.</p>
+    <button class="btn primary" id="resumeBtn">Continue</button>
+  </section>
+
   <section id="s-wait" class="screen center" aria-labelledby="waitH">
     <p class="big" id="waitH" tabindex="-1">Please wait</p>
     <p class="lead" id="waitText">The researcher will start the next step.</p>
@@ -96,7 +102,9 @@ const ANNOUNCE_DELAY = 400;
 let session = new URLSearchParams(location.search).get('s') || 'LAB1';
 let trialInfo = null;   // { pid, trial, condition, form }
 let running = false, t0 = 0, timer = null, attempts = 0, lastMsg = null, fieldState = {}, events = [], pendingSubmit = false;
-let tts = false;
+let tts = true;   // phone speaks the messages (study uses this, TalkBack off)
+let paused = false, pausedAt = 0;
+try { const v = localStorage.getItem('tts'); if (v !== null) tts = v === '1'; } catch {}
 
 // ---------- screens ----------
 function show(id) {
@@ -124,7 +132,7 @@ function feedback(key, text, source = 'system') {
 // Short press: repeat the last message (same speech + vibration).
 // Long press: hear every remaining problem and jump to the first one.
 function replay(source, press = 'short') {
-  if (!running) return;
+  if (!running) return;   // also ignored while paused
   log('replay', press, source);
   if (trialInfo.condition !== 'B') return;           // baseline: no replay by design
   if (press === 'long') return overview();
@@ -155,10 +163,12 @@ function connect() {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.type === 'replay') return replay(m.deviceId && m.deviceId.startsWith('sim') ? 'simulator' : 'button', m.press);
     if (m.type !== 'cmd') return;
-    if (m.tts !== undefined) tts = !!m.tts;
+    if (m.tts !== undefined) { tts = !!m.tts; try { localStorage.setItem('tts', tts ? '1' : '0'); } catch {} }
+    if (m.cmd === 'pause') pause();
+    if (m.cmd === 'resume') resume();
     if (m.cmd === 'start') startTrial(m);
-    if (m.cmd === 'stop' && running) finish('stopped');
-    if (m.cmd === 'wait') { if (running) finish('stopped'); wait(m.text); }
+    if (m.cmd === 'stop' && (running || paused)) finish('stopped');
+    if (m.cmd === 'wait') { if (running || paused) finish('stopped'); wait(m.text); }
     if (m.cmd === 'pattern') playPattern(m.key, m.test);
   };
 }
@@ -170,6 +180,50 @@ function log(event, field, detail) {
   const e = { pid: trialInfo ? trialInfo.pid : '', trial: trialInfo ? trialInfo.trial : 0, condition: trialInfo ? trialInfo.condition : '',
               form: trialInfo ? trialInfo.form : '', t: +now().toFixed(2), wall: new Date().toISOString(), event, field, detail };
   events.push(e); sendEvent('log', { entry: e });
+  saveState();
+}
+// ---------- survive a reload / accidental back button ----------
+function saveState() {
+  if (!trialInfo || !(running || paused)) return;
+  try {
+    localStorage.setItem('trialState', JSON.stringify({ trialInfo, elapsed: paused ? (pausedAt - t0) / 1000 : now(), paused,
+      values: values(), fieldState, attempts, lastMsg, events }));
+  } catch {}
+}
+function clearState() { try { localStorage.removeItem('trialState'); } catch {} }
+function savedState() { try { return JSON.parse(localStorage.getItem('trialState') || 'null'); } catch { return null; } }
+function restore(st) {
+  trialInfo = st.trialInfo; fieldState = st.fieldState || {}; attempts = st.attempts || 0; lastMsg = st.lastMsg; events = st.events || [];
+  buildForm(false);
+  Object.entries(st.values || {}).forEach(([id, v]) => { if ($(id)) $(id).value = v; });
+  // redraw the error marks without speaking them
+  Object.keys(fieldState).forEach(id => { if (fieldState[id].invalid && $(id)) { const keep = { ...fieldState[id] }; check(id, false); Object.assign(fieldState[id], keep); } });
+  t0 = performance.now() - st.elapsed * 1000; running = true; paused = false;
+  clearInterval(timer);
+  timer = setInterval(() => { if (running && now() >= FORM_LIMIT_S) finish('timeout'); }, 500);
+  show('s-task');
+  log('restored', '', `after reload at t=${st.elapsed.toFixed(1)}s`);
+  sendEvent('restored', { trial: trialInfo.trial });
+  sendEvent('progress', { remaining: errorCount(), attempts });
+  if (st.paused) pause();
+  else { $('formH').focus(); announce('The form is back. Continue where you were.'); }
+}
+function pause() {
+  if (!running) return;
+  running = false; paused = true; pausedAt = performance.now();
+  log('pause', '', '');
+  $('waitText').textContent = 'Paused. Take a break; the researcher will continue.';
+  show('s-wait'); $('waitH').focus(); announce('Paused.');
+  sendEvent('paused', { trial: trialInfo.trial });
+}
+function resume() {
+  if (!paused) return;
+  t0 += performance.now() - pausedAt;   // pause time is not counted
+  paused = false; running = true;
+  show('s-task'); log('resume', '', '');
+  const focusId = (nextError() || {}).id; if (focusId) $(focusId).focus(); else $('formH').focus();
+  announce('Resumed. Continue the form.');
+  sendEvent('resumed', { trial: trialInfo.trial });
 }
 async function upload() {
   if (!trialInfo || !events.length) return;
@@ -235,6 +289,7 @@ function buildForm(prefill) {
   const sb = document.createElement('button'); sb.type = 'submit'; sb.className = 'btn primary'; sb.textContent = 'Submit';
   sb.addEventListener('pointerdown', () => { pendingSubmit = true; });
   form.appendChild(sb);
+  form.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => saveState()));
   form.querySelectorAll('input').forEach(inp => inp.addEventListener('blur', e => {
     if (!running || attempts === 0 || pendingSubmit || (e.relatedTarget && e.relatedTarget.type === 'submit')) return;
     check(inp.id, true);
@@ -289,11 +344,12 @@ $('theForm').addEventListener('submit', e => {
 
 function startTrial(m) {
   trialInfo = { pid: m.pid, trial: m.trial, condition: m.condition, form: m.form };
-  fieldState = {}; attempts = 0; lastMsg = null; events = []; pendingSubmit = false;
+  fieldState = {}; attempts = 0; lastMsg = null; events = []; pendingSubmit = false; paused = false; clearState();
   buildForm(m.prefill !== false);
   t0 = performance.now(); running = true;
   show('s-task');
   log('start', '', `condition ${m.condition} / form ${m.form}`);
+  saveState();
   sendEvent('started', { trial: m.trial });
   clearInterval(timer);
   timer = setInterval(() => { if (running && now() >= FORM_LIMIT_S) finish('timeout'); }, 500);
@@ -301,8 +357,9 @@ function startTrial(m) {
 }
 
 function finish(reason) {
-  if (!running) return;
-  running = false; clearInterval(timer);
+  if (!running && !paused) return;
+  if (paused) { t0 += performance.now() - pausedAt; paused = false; }
+  running = false; clearInterval(timer); clearState();
   log('finish', '', reason);
   const s = summary(reason);
   sendEvent('finished', { reason, summary: s });
@@ -315,6 +372,9 @@ function finish(reason) {
 
 // ---------- controls ----------
 $('readyBtn').onclick = () => { if (canVibrate) navigator.vibrate(1); sendEvent('ready', { canVibrate }); wait(); };
+$('resumeBtn').onclick = () => { if (canVibrate) navigator.vibrate(1); const st = savedState(); if (st) restore(st); else wait(); };
+window.addEventListener('pagehide', saveState);
+if (savedState()) show('s-resume');   // a trial was running when the page was closed
 $('replay').onclick = () => replay('screen');
 document.addEventListener('keydown', e => {
   if (['F8', 'AudioVolumeUp', 'MediaPlayPause'].includes(e.key)) { e.preventDefault(); replay('keyboard', e.shiftKey ? 'long' : 'short'); }

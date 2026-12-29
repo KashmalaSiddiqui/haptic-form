@@ -89,7 +89,7 @@
     </div>
     <div class="row" style="margin-top:12px">
       <label class="inline"><input type="checkbox" id="prefill" checked> Start forms with the planted mistakes</label>
-      <label class="inline"><input type="checkbox" id="tts"> Phone also speaks (demo only, when TalkBack is off)</label>
+      <label class="inline"><input type="checkbox" id="tts" checked> Phone speaks the messages (keep TalkBack off)</label>
     </div>
     <div id="orderBox" class="hidden" style="margin-top:14px">
       <table><thead><tr><th>Trial</th><th>Condition</th><th>Form</th><th>Status</th></tr></thead><tbody id="orderBody"></tbody></table>
@@ -181,6 +181,9 @@ function onMsg(m) {
   if (m.ev === 'started') { startedAt = Date.now(); live = { remaining: 5, attempts: 0, replays: 0 }; clearInterval(tick); tick = setInterval(renderLive, 500); renderLive(); }
   if (m.ev === 'progress') { if (m.remaining !== undefined) live.remaining = m.remaining; if (m.attempts !== undefined) live.attempts = m.attempts; renderLive(); }
   if (m.ev === 'finished') onFinished(m);
+  if (m.ev === 'paused' && trials[m.trial]) { trials[m.trial].paused = true; trials[m.trial].pausedAt = Date.now(); $('pause' + m.trial).textContent = 'Resume'; feed(`trial ${m.trial} PAUSED`); renderLive(); }
+  if (m.ev === 'resumed' && trials[m.trial]) { const t = trials[m.trial]; t.paused = false; startedAt += Date.now() - (t.pausedAt || Date.now()); $('pause' + m.trial).textContent = 'Pause'; feed(`trial ${m.trial} resumed`); renderLive(); }
+  if (m.ev === 'restored') feed(`phone reloaded: trial ${m.trial} restored with its answers`);
 }
 
 // ---------- 1. participant ----------
@@ -256,7 +259,9 @@ function renderTrialCards() {
         <p class="muted" style="margin:8px 0 0">Repeat any detail when asked. Don’t point out errors. Limit: 5 minutes.</p></div>
       <div class="row">
         <button class="btn primary" id="start${n}">Start trial ${n} on phone</button>
+        <button class="btn" id="pause${n}" disabled>Pause</button>
         <button class="btn" id="stop${n}" disabled>Stop trial</button>
+        <button class="btn small" id="restart${n}" disabled title="Use only if the phone lost the trial">Restart trial</button>
       </div>
       <div class="stats hidden" id="stats${n}"></div>
       <div id="q${n}" class="hidden" style="margin-top:16px">${questionnaire(n)}</div>
@@ -265,7 +270,16 @@ function renderTrialCards() {
   order.forEach((_, i) => {
     const n = i + 1;
     $('start' + n).onclick = () => startTrial(n);
-    $('stop' + n).onclick = () => cmd({ cmd: 'stop' });
+    $('stop' + n).onclick = () => {
+      cmd({ cmd: 'stop' });
+      setTimeout(() => { if (trials[n] && trials[n].running) { feed(`trial ${n}: phone did not answer the stop. Is it on the form? Use Restart trial if it lost the trial.`); $('restart' + n).disabled = false; } }, 3000);
+    };
+    $('pause' + n).onclick = () => cmd({ cmd: trials[n] && trials[n].paused ? 'resume' : 'pause' });
+    $('restart' + n).onclick = () => {
+      if (!confirm(`Restart trial ${n} from the beginning? The data from the lost attempt stays in the events log.`)) return;
+      trials[n] = {}; $('start' + n).disabled = false; $('restart' + n).disabled = true; $('pause' + n).disabled = true; $('stop' + n).disabled = true;
+      feed(`trial ${n}: restarted by researcher`); startTrial(n);
+    };
     $('save' + n).onclick = () => saveQ(n);
   });
 }
@@ -287,7 +301,8 @@ function startTrial(n) {
   const [c, f] = order[n - 1]; current = n;
   trials[n] = { running: true };
   cmd({ cmd: 'start', pid, trial: n, condition: c, form: f, prefill: $('prefill').checked });
-  $('start' + n).disabled = true; $('stop' + n).disabled = false;
+  $('start' + n).disabled = true; $('stop' + n).disabled = false; $('pause' + n).disabled = false; $('pause' + n).textContent = 'Pause';
+  setTimeout(() => { if (trials[n] && trials[n].running) $('restart' + n).disabled = false; }, 2000);
   $('stats' + n).classList.remove('hidden');
   activate('c-trial' + n); renderOrder();
   feed(`START trial ${n}: condition ${c}, form ${f}`);
@@ -296,6 +311,7 @@ function renderLive() {
   if (!current || !trials[current] || !trials[current].running) { $('liveState').textContent = 'No trial running.'; return; }
   const s = Math.floor((Date.now() - startedAt) / 1000);
   const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  if (trials[current].paused) { $('liveState').innerHTML = `<b>Trial ${current} PAUSED</b> · timer stopped`; return; }
   $('liveState').innerHTML = `<b>Trial ${current} running</b> · ${time}`;
   $('stats' + current).innerHTML =
     `<div class="stat"><strong>${time}</strong><span>time (max 5:00)</span></div>
@@ -313,7 +329,7 @@ function onFinished(m) {
      <div class="stat"><strong>${s.completion_time_s === '' ? '–' : s.completion_time_s + ' s'}</strong><span>${m.reason === 'submitted' ? 'completion time' : m.reason}</span></div>
      <div class="stat"><strong>${s.submit_attempts}</strong><span>submits</span></div>
      <div class="stat"><strong>${s.replays_device} + ${s.replays_screen}</strong><span>replays (button + screen)</span></div>`;
-  $('stop' + n).disabled = true; $('q' + n).classList.remove('hidden');
+  $('stop' + n).disabled = true; $('pause' + n).disabled = true; $('restart' + n).disabled = true; $('q' + n).classList.remove('hidden');
   feed(`FINISHED trial ${n}: ${m.reason}`);
   renderOrder(); $('liveState').textContent = `Trial ${n} finished (${m.reason}). Do the questionnaire.`;
 }
