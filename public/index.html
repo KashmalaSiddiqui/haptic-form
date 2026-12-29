@@ -144,8 +144,8 @@ function overview() {
   const left = FORMS[trialInfo.form].fields.filter(f => fieldState[f.id] && fieldState[f.id].invalid);
   if (!left.length) { vibrate('valid'); return announce('No problems left. You can submit.'); }
   const first = left[0];
-  pendingSubmit = true; $(first.id).focus(); pendingSubmit = false;   // no blur re-check while we move focus
-  const res = first.check($(first.id).value, values());
+  const res = first.check($(first.id).value, values());   // message about the value before it is cleared
+  focusError(first.id);
   if (res) lastMsg = { key: res[0], text: res[1] };                    // a short press now repeats this field's error
   vibrate(fieldState[first.id].key);
   const names = left.map(f => f.label).join(', ');
@@ -289,11 +289,29 @@ function buildForm(prefill) {
   const sb = document.createElement('button'); sb.type = 'submit'; sb.className = 'btn primary'; sb.textContent = 'Submit';
   sb.addEventListener('pointerdown', () => { pendingSubmit = true; });
   form.appendChild(sb);
-  form.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => saveState()));
+  form.querySelectorAll('input').forEach(inp => {
+    inp.setAttribute('enterkeyhint', 'next');
+    inp.addEventListener('input', () => saveState());
+    inp.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || !running) return;
+      e.preventDefault();
+      if (attempts === 0) return $('theForm').requestSubmit();   // before the first Submit, Enter submits
+      const res = check(inp.id, true);                          // speaks "accepted…" or the error
+      if (res) { inp.select(); return; }                         // wrong: stay on this field
+      const nx = nextError();
+      setTimeout(() => { if (nx) focusError(nx.id); else form.querySelector('button[type=submit]').focus(); }, 50);
+    });
+  });
   form.querySelectorAll('input').forEach(inp => inp.addEventListener('blur', e => {
     if (!running || attempts === 0 || pendingSubmit || (e.relatedTarget && e.relatedTarget.type === 'submit')) return;
-    check(inp.id, true);
+    if (check(inp.id, true)) setTimeout(() => { if (running) { pendingSubmit = true; inp.focus(); inp.select(); pendingSubmit = false; } }, 0);
   }));
+}
+// Move to a field with an error and empty it, so the participant types the value fresh.
+function focusError(id) {
+  const inp = $(id); if (!inp) return;
+  pendingSubmit = true; inp.focus(); pendingSubmit = false;   // no blur re-check of the field we leave
+  if (fieldState[id] && fieldState[id].invalid && inp.value !== '') { inp.value = ''; log('cleared', id, ''); }
 }
 function values() { const o = {}; FORMS[trialInfo.form].fields.forEach(f => o[f.id] = $(f.id).value); return o; }
 function nextError() { return FORMS[trialInfo.form].fields.find(f => fieldState[f.id] && fieldState[f.id].invalid); }
@@ -337,7 +355,7 @@ $('theForm').addEventListener('submit', e => {
   if (!errs.length) return finish('submitted');
   // Both conditions: focus moves to the first error and it is announced (standard accessible form).
   const [f, [key, msg]] = errs[0];
-  $(f.id).focus();
+  focusError(f.id);
   const lead = errs.length > 1 ? `${errs.length} problems. First: ` : '1 problem. ';
   setTimeout(() => feedback(key, lead + msg), ANNOUNCE_DELAY);
 });
